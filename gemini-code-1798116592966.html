@@ -1,0 +1,1851 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0F1C2E">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>1ヶ月一覧タスクカレンダー</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
+
+  <!-- Tailwind CSS CDN (v3) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            navy: '#0F1C2E',
+            navyLight: '#1B2E4B',
+            amberAccent: '#F59F00',
+            amberHover: '#E08E00',
+            offwhite: '#F8FAFC',
+          },
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', '"Hiragino Kaku Gothic ProN"', '"Yu Gothic"', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #F8FAFC;
+      color: #0F172A;
+      font-family: "Inter", "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #F1F5F9; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+
+    /* スマホで1ヶ月全体＋当日パネルが見やすいコンパクト高さ */
+    .cal-cell {
+      min-height: 60px;
+    }
+    @media (min-width: 768px) {
+      .cal-cell {
+        min-height: 112px;
+      }
+    }
+    .task-pill-text {
+      display: -webkit-box;
+      -webkit-line-clamp: 1;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ==================== ヘッダー ==================== -->
+  <header class="bg-navy text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2">
+      <!-- タイトル＆同期ステータス -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-amberAccent/20 border border-amberAccent/50 flex items-center justify-center text-amberAccent text-lg font-extrabold shrink-0">
+          📅
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-lg font-extrabold tracking-tight leading-tight truncate">
+            1ヶ月一覧タスクカレンダー
+          </h1>
+          <div class="flex items-center gap-2 mt-0.5 flex-wrap">
+            <span id="syncStatusBadge" class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300">
+              <span id="syncDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+              <span id="syncText">ローカル保存のみ</span>
+            </span>
+            <button id="manualSyncBtn" title="今すぐ同期" class="text-[11px] text-slate-200 hover:text-white bg-white/10 hover:bg-white/20 px-1.5 py-0.5 rounded font-semibold transition hidden">
+              🔄 同期
+            </button>
+            <button id="openSyncModalBtn" class="text-[11px] text-amber-300 hover:text-amber-200 underline underline-offset-2 font-semibold">
+              同期設定
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- アクションボタン群 -->
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="openPasteModalBtn" class="bg-amberAccent hover:bg-amberHover active:scale-[0.98] text-navy font-extrabold text-xs sm:text-sm px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl shadow-sm transition flex items-center gap-1.5">
+          <span>📋</span>
+          <span>Gemini予定貼付</span>
+        </button>
+        <button id="openBackupModalBtn" title="JSONバックアップ・復元" class="bg-navyLight hover:bg-slate-700 text-slate-200 font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-xl border border-slate-600/60 transition flex items-center gap-1">
+          <span>💾</span>
+          <span class="hidden sm:inline">控え</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== サマリー＆フィルタバー ==================== -->
+  <section class="bg-white border-b border-slate-200 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+      <!-- 月切り替え＆進捗 -->
+      <div class="flex flex-wrap items-center justify-between lg:justify-start gap-2 sm:gap-3">
+        <div class="flex items-center gap-1">
+          <button id="prevMonthBtn" class="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm transition">
+            ◀ 前月
+          </button>
+          <button id="todayBtn" class="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-navy text-white hover:bg-navyLight font-bold text-xs sm:text-sm transition">
+            今日
+          </button>
+          <button id="nextMonthBtn" class="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm transition">
+            次月 ▶
+          </button>
+        </div>
+
+        <h2 id="currentMonthLabel" class="text-base sm:text-xl font-extrabold text-navy tracking-tight">
+          ----年 --月
+        </h2>
+
+        <!-- 今月の達成率 -->
+        <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
+          <div class="text-[11px] sm:text-xs font-bold text-slate-600">
+            達成: <span id="progressCount" class="text-navy font-extrabold">0/0</span>
+          </div>
+          <div class="w-14 sm:w-20 h-2 bg-slate-200 rounded-full overflow-hidden">
+            <div id="progressBar" class="h-full bg-amberAccent rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+          <span id="progressPercent" class="text-[11px] sm:text-xs font-extrabold text-amber-600">0%</span>
+        </div>
+      </div>
+
+      <!-- カテゴリフィルタ＆未完了トグル -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <div id="categoryFilterGroup" class="flex flex-wrap items-center gap-1">
+          <button data-cat="all" class="cat-filter-btn px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition bg-navy text-white">
+            すべて
+          </button>
+          <button data-cat="youtube" class="cat-filter-btn px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-700">
+            🔴 YouTube
+          </button>
+          <button data-cat="sales" class="cat-filter-btn px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition bg-slate-100 text-slate-600 hover:bg-amber-50 hover:text-amber-700">
+            🟠 販売・発送
+          </button>
+          <button data-cat="app" class="cat-filter-btn px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-700">
+            🔵 アプリ開発
+          </button>
+          <button data-cat="other" class="cat-filter-btn px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition bg-slate-100 text-slate-600 hover:bg-teal-50 hover:text-teal-700">
+            🟢 その他
+          </button>
+        </div>
+
+        <label class="inline-flex items-center gap-1.5 ml-auto lg:ml-2 cursor-pointer select-none bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-lg">
+          <input type="checkbox" id="incompleteOnlyToggle" class="w-3.5 h-3.5 sm:w-4 sm:h-4 accent-amberAccent rounded cursor-pointer">
+          <span class="text-[11px] sm:text-xs font-bold text-slate-700">未完了のみ</span>
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== メインコンテンツ（カレンダー＋詳細パネル） ==================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-2 sm:px-6 py-3 sm:py-4 grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-start">
+
+    <!-- 左側：1ヶ月カレンダーグリッド -->
+    <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="grid grid-cols-7 bg-slate-50 border-b border-slate-200 text-center text-[11px] sm:text-xs font-extrabold py-1.5 sm:py-2">
+        <div class="text-red-600">日</div>
+        <div class="text-slate-600">月</div>
+        <div class="text-slate-600">火</div>
+        <div class="text-slate-600">水</div>
+        <div class="text-slate-600">木</div>
+        <div class="text-slate-600">金</div>
+        <div class="text-blue-600">土</div>
+      </div>
+
+      <div id="calendarGrid" class="grid grid-cols-7 divide-x divide-y divide-slate-200 border-b border-slate-200"></div>
+
+      <div class="px-3 sm:px-4 py-2 bg-slate-50 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
+        <span class="hidden md:inline">💡 日付クリックで右パネルに表示。タスクピルをクリックすると即完了切替できます。</span>
+        <span class="md:hidden">💡 日付タップで下の一覧に切替（誤タップ防止のため完了操作は下パネルで行います）</span>
+        <span id="totalVisibleInfo" class="font-semibold text-slate-600"></span>
+      </div>
+    </div>
+
+    <!-- 右側（スマホは下部）：選択日のタスク詳細パネル -->
+    <aside id="dayDetailPanel" class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 sm:p-4 lg:sticky lg:top-20">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+        <div>
+          <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">選択中の日付</span>
+          <h3 id="selectedDateHeading" class="text-base sm:text-lg font-extrabold text-navy">----年--月--日</h3>
+        </div>
+        <span id="selectedDateCount" class="text-xs font-bold bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full">0件</span>
+      </div>
+
+      <!-- クイックタスク追加フォーム -->
+      <form id="quickAddForm" class="mb-3.5 bg-slate-50 p-2.5 sm:p-3 rounded-xl border border-slate-200 space-y-2">
+        <input
+          type="text"
+          id="quickTaskTitle"
+          placeholder="この日のタスクを追加..."
+          required
+          class="w-full text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amberAccent focus:border-amberAccent bg-white"
+        >
+        <div class="flex items-center justify-between gap-2">
+          <select id="quickTaskCategory" class="text-xs font-bold px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-amberAccent">
+            <option value="auto">✨ 自動分類</option>
+            <option value="youtube">🔴 YouTube</option>
+            <option value="sales">🟠 販売・発送</option>
+            <option value="app">🔵 アプリ開発</option>
+            <option value="other">🟢 その他</option>
+          </select>
+          <button type="submit" class="bg-navy hover:bg-navyLight text-white font-bold text-xs px-4 py-2 rounded-lg transition shadow-sm">
+            ＋ 追加
+          </button>
+        </div>
+      </form>
+
+      <!-- 選択日のタスクリスト -->
+      <div id="selectedDayTaskList" class="space-y-2 lg:max-h-[56vh] lg:overflow-y-auto pr-0.5"></div>
+    </aside>
+  </main>
+
+  <!-- ==================== モーダル1：Gemini予定一括貼り付け ==================== -->
+  <div id="pasteModal" class="fixed inset-0 bg-navy/60 backdrop-blur-sm z-50 hidden items-center justify-center p-2.5 sm:p-5">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[94vh] flex flex-col overflow-hidden">
+      <div class="bg-navy text-white px-4 sm:px-5 py-3.5 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm sm:text-lg font-extrabold flex items-center gap-2">
+            <span>📋</span> Gemini予定を一括貼り付け＆自動振り分け
+          </h3>
+          <p class="text-[11px] sm:text-xs text-slate-300 mt-0.5">
+            Markdown表・箇条書き・期間表記（12/26〜28）に対応。重複は自動でチェック除外されます。
+          </p>
+        </div>
+        <button id="closePasteModalBtn" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white font-bold shrink-0">✕</button>
+      </div>
+
+      <div class="p-3.5 sm:p-5 overflow-y-auto space-y-3.5 flex-1">
+        <!-- 解析オプション行 -->
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1.5">
+              <label for="baseYearSelect" class="text-[11px] font-bold text-slate-600">年補完:</label>
+              <select id="baseYearSelect" class="text-xs font-bold px-2 py-1.5 rounded-lg border border-slate-300 bg-white"></select>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <label for="rangeModeSelect" class="text-[11px] font-bold text-slate-600">期間(〜):</label>
+              <select id="rangeModeSelect" class="text-xs font-bold px-2 py-1.5 rounded-lg border border-slate-300 bg-white">
+                <option value="expand">全日展開（最大14日）</option>
+                <option value="start">開始日に1件登録</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="insertSampleBtn" type="button" class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition">
+              ✨ サンプル
+            </button>
+            <button id="clearPasteBtn" type="button" class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-slate-200/70 text-slate-600 hover:bg-slate-200 transition">
+              クリア
+            </button>
+          </div>
+        </div>
+
+        <!-- 貼り付け欄 -->
+        <textarea
+          id="geminiPasteTextarea"
+          rows="6"
+          placeholder="Geminiが出力した表や箇条書きをそのまま貼り付けてください。&#10;例：&#10;12/26(土)〜28(月) 動画編集＆サムネ作成&#10;| 12/29(火) | アプリ一般公開<br>note六法を1,280円へ改定 |&#10;1/5 20:00 完全版パック早割解禁"
+          class="w-full text-xs sm:text-sm p-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amberAccent bg-slate-50 font-mono leading-relaxed"
+        ></textarea>
+
+        <!-- 解析プレビュー（チェック＆カテゴリ変更可能） -->
+        <div class="bg-slate-50 rounded-xl border border-slate-200 p-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h4 class="text-xs font-extrabold text-navy flex items-center gap-1">
+              <span>🔍</span> 登録プレビュー（不要な行はチェックを外せます）
+            </h4>
+            <span id="previewSummary" class="text-[11px] sm:text-xs font-bold text-amber-700">
+              貼り付けると自動解析されます
+            </span>
+          </div>
+          <div id="parsePreviewList" class="space-y-1.5 max-h-56 overflow-y-auto text-xs">
+            <p class="text-slate-400 text-center py-4">まだタスクが検出されていません</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+        <button id="cancelPasteBtn" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200 transition">
+          キャンセル
+        </button>
+        <button id="commitPasteBtn" disabled class="px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-amberAccent hover:bg-amberHover disabled:opacity-40 disabled:cursor-not-allowed text-navy shadow-sm transition">
+          チェック済みを取り込む
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== モーダル2：タスク編集 ==================== -->
+  <div id="editTaskModal" class="fixed inset-0 bg-navy/60 backdrop-blur-sm z-50 hidden items-center justify-center p-3">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="bg-navy text-white px-5 py-3.5 flex items-center justify-between">
+        <h3 class="text-base font-extrabold">✏️ タスクを編集</h3>
+        <button id="closeEditModalBtn" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white font-bold">✕</button>
+      </div>
+      <form id="editTaskForm" class="p-5 space-y-4">
+        <input type="hidden" id="editTaskId">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">タスク内容</label>
+          <input type="text" id="editTaskTitle" required class="w-full text-sm px-3 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amberAccent">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">日付</label>
+            <input type="date" id="editTaskDate" required class="w-full text-sm px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amberAccent">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">カテゴリ</label>
+            <select id="editTaskCategory" class="w-full text-sm px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amberAccent bg-white">
+              <option value="youtube">🔴 YouTube</option>
+              <option value="sales">🟠 販売・発送</option>
+              <option value="app">🔵 アプリ開発</option>
+              <option value="other">🟢 その他</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+          <button type="button" id="deleteTaskInModalBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 transition">
+            🗑️ 削除する
+          </button>
+          <div class="flex gap-2">
+            <button type="button" id="cancelEditBtn" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition">
+              キャンセル
+            </button>
+            <button type="submit" class="px-5 py-2 rounded-xl text-xs font-extrabold bg-navy hover:bg-navyLight text-white transition">
+              保存する
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== モーダル3：PC⇔Android GAS同期設定 ==================== -->
+  <div id="syncModal" class="fixed inset-0 bg-navy/60 backdrop-blur-sm z-50 hidden items-center justify-center p-3">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="bg-navy text-white px-5 py-3.5 flex items-center justify-between">
+        <h3 class="text-sm sm:text-base font-extrabold">🔄 PC ⇔ Android 同期設定（Googleスプレッドシート＋GAS）</h3>
+        <button id="closeSyncModalBtn" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white font-bold">✕</button>
+      </div>
+      <div class="p-4 sm:p-5 space-y-4 overflow-y-auto text-sm">
+        <div id="syncConfigStatus" class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700 leading-relaxed">
+          現在：未接続（この端末のローカル保存のみ）
+        </div>
+
+        <form id="syncConfigForm" class="space-y-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">GAS ウェブアプリURL</label>
+            <input
+              type="url"
+              id="gasUrlInput"
+              placeholder="https://script.google.com/macros/s/..../exec"
+              required
+              class="w-full text-xs sm:text-sm px-3 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amberAccent font-mono"
+            >
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">合言葉トークン（Code.gs の API_TOKEN）</label>
+            <div class="flex gap-1.5">
+              <input
+                type="password"
+                id="gasTokenInput"
+                placeholder="Code.gs に設定した合言葉"
+                required
+                class="flex-1 text-xs sm:text-sm px-3 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amberAccent font-mono"
+              >
+              <button type="button" id="toggleTokenVisibilityBtn" class="px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-600">
+                表示
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">※URLとトークンはこの端末内にのみ保存され、GitHub等には送信されません。</p>
+          </div>
+
+          <!-- 2台目（スマホ）への転記補助 -->
+          <div class="bg-amber-50/70 border border-amber-200 rounded-xl p-3 space-y-2">
+            <div class="text-[11px] font-bold text-amber-900">📱 2台目（スマホ等）への設定コピー補助</div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="copySyncBundleBtn" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-800 hover:bg-amber-100 transition">
+                📋 設定一式をコピー
+              </button>
+              <button type="button" id="pasteSyncBundleBtn" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">
+                📥 コピーした設定を貼付
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <button type="button" id="disconnectSyncBtn" class="text-xs font-bold text-red-600 hover:underline">
+              同期を解除する
+            </button>
+            <div class="flex items-center gap-2">
+              <button type="button" id="cancelSyncBtn" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">
+                閉じる
+              </button>
+              <button type="submit" id="testSyncBtn" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-amberAccent hover:bg-amberHover text-navy shadow-sm transition">
+                接続テスト＆同期開始
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== モーダル4：JSONバックアップ・復元 ==================== -->
+  <div id="backupModal" class="fixed inset-0 bg-navy/60 backdrop-blur-sm z-50 hidden items-center justify-center p-3">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="bg-navy text-white px-5 py-3.5 flex items-center justify-between">
+        <h3 class="text-base font-extrabold">💾 JSONバックアップ・復元</h3>
+        <button id="closeBackupModalBtn" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white font-bold">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <p class="text-xs text-slate-600 leading-relaxed">
+          現在の全タスクをJSONファイルとして保存したり、保存したファイルからマージ復元できます（重複するIDは最新のみ反映）。
+        </p>
+        <div class="grid grid-cols-1 gap-2.5">
+          <button id="exportJsonBtn" class="w-full py-3 px-4 rounded-xl bg-navy hover:bg-navyLight text-white font-bold text-sm flex items-center justify-center gap-2 transition">
+            <span>⬇️</span> JSONファイルをダウンロード
+          </button>
+          <label class="w-full py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition border border-slate-300">
+            <span>⬆️</span> JSONファイルから復元・マージ
+            <input type="file" id="importJsonInput" accept=".json,application/json" class="hidden">
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== トースト通知（Undo対応） ==================== -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto z-50 flex flex-col items-end gap-2 pointer-events-none"></div>
+
+  <!-- ==================== アプリケーションロジック ==================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. 定数・カテゴリ設定
+      // =========================================================================
+      const STORAGE_TASKS_KEY = 'taskCal_tasks_v2';
+      const STORAGE_SYNC_KEY = 'taskCal_syncConfig_v2';
+      const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'];
+
+      const CATEGORIES = {
+        youtube: {
+          label: 'YouTube',
+          icon: '🔴',
+          pillClass: 'bg-red-50 text-red-700 border-red-200',
+          dotClass: 'bg-red-500',
+          badgeClass: 'bg-red-100 text-red-700'
+        },
+        sales: {
+          label: '販売・発送',
+          icon: '🟠',
+          pillClass: 'bg-amber-50 text-amber-800 border-amber-200',
+          dotClass: 'bg-amber-500',
+          badgeClass: 'bg-amber-100 text-amber-800'
+        },
+        app: {
+          label: 'アプリ開発',
+          icon: '🔵',
+          pillClass: 'bg-blue-50 text-blue-700 border-blue-200',
+          dotClass: 'bg-blue-500',
+          badgeClass: 'bg-blue-100 text-blue-700'
+        },
+        other: {
+          label: 'その他',
+          icon: '🟢',
+          pillClass: 'bg-teal-50 text-teal-700 border-teal-200',
+          dotClass: 'bg-teal-500',
+          badgeClass: 'bg-teal-100 text-teal-700'
+        }
+      };
+
+      // =========================================================================
+      // 2. 状態管理（LocalStorage永続化＋GAS差分マージ）
+      // =========================================================================
+      const todayDate = new Date();
+      const state = {
+        viewYear: todayDate.getFullYear(),
+        viewMonth: todayDate.getMonth(), // 0-11
+        selectedDateStr: formatDateStr(todayDate.getFullYear(), todayDate.getMonth() + 1, todayDate.getDate()),
+        tasks: [], // { id, date, title, category, completed, createdAt, updatedAt, deleted }
+        filterCategory: 'all',
+        incompleteOnly: false,
+        parsedPreviewItems: [], // { date, title, category, checked, isDuplicate }
+        syncConfig: { gasUrl: '', token: '', lastSyncedAt: 0 },
+        isSyncing: false,
+        syncTimer: null,
+        needsResync: false
+      };
+
+      function loadLocalState() {
+        try {
+          const rawTasks = localStorage.getItem(STORAGE_TASKS_KEY);
+          if (rawTasks) {
+            const parsed = JSON.parse(rawTasks);
+            if (Array.isArray(parsed)) {
+              state.tasks = parsed.filter(t => t && t.id && t.date).map(normalizeClientTask);
+            }
+          }
+          const rawSync = localStorage.getItem(STORAGE_SYNC_KEY);
+          if (rawSync) {
+            const cfg = JSON.parse(rawSync);
+            if (cfg && typeof cfg === 'object') {
+              state.syncConfig = {
+                gasUrl: String(cfg.gasUrl || '').trim(),
+                token: String(cfg.token || '').trim(),
+                lastSyncedAt: Number(cfg.lastSyncedAt) || 0
+              };
+            }
+          }
+        } catch (err) {
+          console.error('LocalStorage load error:', err);
+        }
+      }
+
+      function saveLocalTasks() {
+        try {
+          localStorage.setItem(STORAGE_TASKS_KEY, JSON.stringify(state.tasks));
+        } catch (err) {
+          console.error('LocalStorage save error:', err);
+          showToast('端末の保存容量が不足しています', 'error');
+        }
+      }
+
+      function saveSyncConfig() {
+        try {
+          localStorage.setItem(STORAGE_SYNC_KEY, JSON.stringify(state.syncConfig));
+        } catch (err) {
+          console.error('Sync config save error:', err);
+        }
+      }
+
+      function normalizeClientTask(t) {
+        const createdAt = Number(t.createdAt) || Date.now();
+        const updatedAt = Number(t.updatedAt) || createdAt;
+        return {
+          id: String(t.id),
+          date: String(t.date),
+          title: String(t.title || '').trim(),
+          category: CATEGORIES[t.category] ? t.category : 'other',
+          completed: Boolean(t.completed),
+          createdAt,
+          updatedAt,
+          deleted: Boolean(t.deleted)
+        };
+      }
+
+      function mergeTasksByTimestamp(localList, remoteList) {
+        const map = new Map();
+        localList.forEach(t => map.set(t.id, normalizeClientTask(t)));
+        remoteList.forEach(raw => {
+          const rt = normalizeClientTask(raw);
+          const existing = map.get(rt.id);
+          if (!existing || rt.updatedAt > existing.updatedAt) {
+            map.set(rt.id, rt);
+          }
+        });
+        const merged = Array.from(map.values());
+        merged.sort((a, b) => {
+          if (a.date !== b.date) return a.date.localeCompare(b.date);
+          return a.createdAt - b.createdAt;
+        });
+        return merged;
+      }
+
+      function getActiveTasks() {
+        return state.tasks.filter(t => !t.deleted);
+      }
+
+      // =========================================================================
+      // 3. GAS 同期エンジン（非同期デバウンス＋競合安全なマージ）
+      // =========================================================================
+      function isSyncConfigured() {
+        return Boolean(state.syncConfig.gasUrl && state.syncConfig.token);
+      }
+
+      function scheduleSync(delayMs = 600) {
+        if (!isSyncConfigured()) {
+          updateSyncBadge();
+          return;
+        }
+        clearTimeout(state.syncTimer);
+        state.syncTimer = setTimeout(() => {
+          syncWithGas({ silent: true });
+        }, delayMs);
+      }
+
+      async function syncWithGas({ silent = false } = {}) {
+        if (!isSyncConfigured()) {
+          updateSyncBadge();
+          return false;
+        }
+        if (!navigator.onLine) {
+          setSyncStatus('offline', 'オフライン（復帰後に自動同期）');
+          return false;
+        }
+        if (state.isSyncing) {
+          state.needsResync = true;
+          return false;
+        }
+
+        state.isSyncing = true;
+        setSyncStatus('syncing', '同期中...');
+
+        try {
+          const res = await fetch(state.syncConfig.gasUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              token: state.syncConfig.token,
+              action: 'sync',
+              tasks: state.tasks
+            })
+          });
+
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const data = await res.json();
+          if (!data.ok) {
+            throw new Error(data.message || data.error || '同期エラー');
+          }
+
+          if (Array.isArray(data.tasks)) {
+            // 通信中にローカルで追加・編集された最新変更を消さないよう、再度タイムスタンプマージ
+            state.tasks = mergeTasksByTimestamp(state.tasks, data.tasks);
+            saveLocalTasks();
+            renderAll();
+          }
+
+          state.syncConfig.lastSyncedAt = Date.now();
+          saveSyncConfig();
+          updateSyncBadge();
+          if (!silent) showToast('スプレッドシートと同期しました');
+          return true;
+        } catch (err) {
+          console.error('GAS sync error:', err);
+          setSyncStatus('error', '同期エラー（再試行可）');
+          if (!silent) showToast(`同期失敗: ${err.message}`, 'error');
+          return false;
+        } finally {
+          state.isSyncing = false;
+          if (state.needsResync) {
+            state.needsResync = false;
+            scheduleSync(500);
+          }
+        }
+      }
+
+      function updateSyncBadge() {
+        const manualBtn = document.getElementById('manualSyncBtn');
+        if (!isSyncConfigured()) {
+          manualBtn.classList.add('hidden');
+          setSyncStatus('local', 'ローカル保存（未同期）');
+          return;
+        }
+        manualBtn.classList.remove('hidden');
+        if (state.syncConfig.lastSyncedAt) {
+          const d = new Date(state.syncConfig.lastSyncedAt);
+          const hh = String(d.getHours()).padStart(2, '0');
+          const mm = String(d.getMinutes()).padStart(2, '0');
+          setSyncStatus('online', `同期済 (${hh}:${mm})`);
+        } else {
+          setSyncStatus('online', '同期準備完了');
+        }
+      }
+
+      function setSyncStatus(mode, text) {
+        const dot = document.getElementById('syncDot');
+        const label = document.getElementById('syncText');
+        label.textContent = text;
+        dot.className = 'w-2 h-2 rounded-full ' + (
+          mode === 'online' ? 'bg-emerald-400' :
+          mode === 'syncing' ? 'bg-amber-400 animate-pulse' :
+          mode === 'error' ? 'bg-red-400' :
+          'bg-slate-400'
+        );
+      }
+
+      // =========================================================================
+      // 4. CRUD操作（即時ローカル保存 → バックグラウンド同期）
+      // =========================================================================
+      function generateId() {
+        return 't_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+      }
+
+      function addTaskItem({ date, title, category }) {
+        const nowMs = Date.now();
+        state.tasks.push({
+          id: generateId(),
+          date,
+          title: title.trim(),
+          category: CATEGORIES[category] ? category : detectCategory(title),
+          completed: false,
+          createdAt: nowMs,
+          updatedAt: nowMs,
+          deleted: false
+        });
+        saveLocalTasks();
+        renderAll();
+        scheduleSync();
+      }
+
+      function addTasksBulk(items) {
+        const nowMs = Date.now();
+        items.forEach((item, idx) => {
+          state.tasks.push({
+            id: generateId() + idx,
+            date: item.date,
+            title: item.title.trim(),
+            category: CATEGORIES[item.category] ? item.category : detectCategory(item.title),
+            completed: false,
+            createdAt: nowMs + idx,
+            updatedAt: nowMs + idx,
+            deleted: false
+          });
+        });
+        saveLocalTasks();
+        renderAll();
+        scheduleSync(300);
+      }
+
+      function toggleTaskCompleted(taskId) {
+        const target = state.tasks.find(t => t.id === taskId && !t.deleted);
+        if (!target) return;
+        target.completed = !target.completed;
+        target.updatedAt = Date.now();
+        saveLocalTasks();
+        renderAll();
+        scheduleSync();
+      }
+
+      function updateTaskItem(taskId, updates) {
+        const target = state.tasks.find(t => t.id === taskId && !t.deleted);
+        if (!target) return;
+        Object.assign(target, updates, { updatedAt: Date.now() });
+        saveLocalTasks();
+        renderAll();
+        scheduleSync();
+      }
+
+      function moveTaskToNextDay(taskId) {
+        const target = state.tasks.find(t => t.id === taskId && !t.deleted);
+        if (!target) return;
+        const [y, m, d] = target.date.split('-').map(Number);
+        const next = new Date(y, m - 1, d + 1);
+        const nextStr = formatDateStr(next.getFullYear(), next.getMonth() + 1, next.getDate());
+        target.date = nextStr;
+        target.updatedAt = Date.now();
+        saveLocalTasks();
+        renderAll();
+        scheduleSync();
+        showToast(`${next.getMonth() + 1}/${next.getDate()} へ移動しました`);
+      }
+
+      function softDeleteTask(taskId) {
+        const target = state.tasks.find(t => t.id === taskId && !t.deleted);
+        if (!target) return;
+        target.deleted = true;
+        target.updatedAt = Date.now();
+        saveLocalTasks();
+        renderAll();
+        scheduleSync();
+
+        showToast('タスクを削除しました', 'success', {
+          label: '元に戻す',
+          onClick: () => {
+            target.deleted = false;
+            target.updatedAt = Date.now();
+            saveLocalTasks();
+            renderAll();
+            scheduleSync();
+            showToast('タスクを元に戻しました');
+          }
+        });
+      }
+
+      // =========================================================================
+      // 5. Geminiテキスト一括解析パーサー（Markdown表・期間・年またぎ・重複対応）
+      // =========================================================================
+      function detectCategory(text, hint = '') {
+        const combined = `${hint} ${text}`.toLowerCase();
+        if (/youtube|動画|ショート|撮影|編集|サムネ|講義|台本|固定コメント|概要欄|限定公開|プレミア/.test(combined)) {
+          return 'youtube';
+        }
+        if (/base|note|メルカリ|発送|販売|早割|価格|改定|梱包|納品|amazon|fba|出品|値上げ|売上|告知|ポスト|大口|小口|六法|教材/.test(combined)) {
+          return 'sales';
+        }
+        if (/アプリ|ga4|github|pdf|コード|暗号化|テスト|バグ|リリース|pwa|html|同期|gas|スプシ|デプロイ|実装|修正/.test(combined)) {
+          return 'app';
+        }
+        return 'other';
+      }
+
+      function isPureCategoryLabel(str) {
+        return /^(?:[🔴🟠🔵🟢]\s*)?(?:youtube|動画|販売・?発送|販売|発送|アプリ開発|アプリ|その他|sns|告知)$/i.test(str.trim());
+      }
+
+      function formatDateStr(y, m, d) {
+        return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      }
+
+      function isValidDateParts(y, m, d) {
+        if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+        const dt = new Date(y, m - 1, d);
+        return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+      }
+
+      function resolveYear(month, baseYearMode, prevYear, prevMonth) {
+        if (baseYearMode !== 'auto') return parseInt(baseYearMode, 10);
+        // 直前の行から年またぎ（例：12月 → 1月）を検知
+        if (prevYear && prevMonth && prevMonth >= 10 && month <= 3) {
+          return prevYear + 1;
+        }
+        if (prevYear && prevMonth && Math.abs(month - prevMonth) <= 5) {
+          return prevYear;
+        }
+        const curYear = todayDate.getFullYear();
+        const curMonth = todayDate.getMonth() + 1;
+        if (curMonth >= 10 && month <= 4) return curYear + 1;
+        if (curMonth <= 2 && month >= 11) return curYear - 1;
+        return curYear;
+      }
+
+      function expandDateRange(startStr, endStr, mode) {
+        if (!endStr || startStr === endStr) return { dates: [startStr], labelPrefix: '' };
+        const [sy, sm, sd] = startStr.split('-').map(Number);
+        const [ey, em, ed] = endStr.split('-').map(Number);
+        const startDt = new Date(sy, sm - 1, sd);
+        const endDt = new Date(ey, em - 1, ed);
+        if (endDt < startDt) return { dates: [startStr], labelPrefix: '' };
+
+        const diffDays = Math.round((endDt - startDt) / 86400000);
+        const label = `[${sm}/${sd}〜${sm === em ? ed : `${em}/${ed}`}] `;
+
+        if (mode === 'start' || diffDays > 13) {
+          return { dates: [startStr], labelPrefix: label };
+        }
+        const dates = [];
+        for (let i = 0; i <= diffDays; i++) {
+          const d = new Date(sy, sm - 1, sd + i);
+          dates.push(formatDateStr(d.getFullYear(), d.getMonth() + 1, d.getDate()));
+        }
+        return { dates, labelPrefix: '' };
+      }
+
+      // 行頭から日付（または期間）を抽出
+      function extractDateInfo(text, baseYearMode, ctx) {
+        const s = text.replace(/^[#*・\-•\s【\[]+/, '').replace(/^\*\*/, '').trim();
+
+        // パターン1: YYYY/M/D or YYYY-M-D or YYYY年M月D日（＋任意で期間 〜）
+        const reYMD = /^(20\d{2})[\/\-年](\d{1,2})[\/\-月](\d{1,2})日?(?:\s*[\(（][月火水木金土日祝・]+[\)）])?(?:\s*[〜～~\-–—]\s*(?:(20\d{2})[\/\-年])?(?:(\d{1,2})[\/\-月])?(\d{1,2})日?(?![:：時円%件分])(?:\s*[\(（][月火水木金土日祝・]+[\)）])?)?[\s】\]\*：:｜|]*(.*)$/;
+        let m = s.match(reYMD);
+        if (m) {
+          const y1 = parseInt(m[1], 10), m1 = parseInt(m[2], 10), d1 = parseInt(m[3], 10);
+          if (!isValidDateParts(y1, m1, d1)) return null;
+          const startStr = formatDateStr(y1, m1, d1);
+          let endStr = null;
+          if (m[6]) {
+            const m2 = m[5] ? parseInt(m[5], 10) : m1;
+            const d2 = parseInt(m[6], 10);
+            const y2 = m[4] ? parseInt(m[4], 10) : (m2 < m1 ? y1 + 1 : y1);
+            if (isValidDateParts(y2, m2, d2)) endStr = formatDateStr(y2, m2, d2);
+          }
+          ctx.prevYear = y1;
+          ctx.prevMonth = m1;
+          return { startStr, endStr, remainder: (m[7] || '').trim() };
+        }
+
+        // パターン2: M/D or M月D日（＋任意で期間 〜）
+        const reMD = /^(\d{1,2})[\/月](\d{1,2})日?(?:\s*[\(（][月火水木金土日祝・]+[\)）])?(?:\s*[〜～~\-–—]\s*(?:(\d{1,2})[\/月])?(\d{1,2})日?(?![:：時円%件分])(?:\s*[\(（][月火水木金土日祝・]+[\)）])?)?[\s】\]\*：:｜|]*(.*)$/;
+        m = s.match(reMD);
+        if (m) {
+          const m1 = parseInt(m[1], 10), d1 = parseInt(m[2], 10);
+          const y1 = resolveYear(m1, baseYearMode, ctx.prevYear, ctx.prevMonth);
+          if (!isValidDateParts(y1, m1, d1)) return null;
+          const startStr = formatDateStr(y1, m1, d1);
+          let endStr = null;
+          if (m[4]) {
+            const m2 = m[3] ? parseInt(m[3], 10) : m1;
+            const d2 = parseInt(m[4], 10);
+            const y2 = m2 < m1 ? y1 + 1 : y1;
+            if (isValidDateParts(y2, m2, d2)) endStr = formatDateStr(y2, m2, d2);
+          }
+          ctx.prevYear = y1;
+          ctx.prevMonth = m1;
+          return { startStr, endStr, remainder: (m[5] || '').trim() };
+        }
+
+        return null;
+      }
+
+      // 時刻 "20:00" を壊さずに箇条書き記号だけ除去
+      function cleanTaskText(str) {
+        return str
+          .replace(/<br\s*\/?>/gi, ' ')
+          .replace(/^[\s\-*・•◦▪▫▶▷◆◇■□●○★☆✓✔☑️✅①②③④⑤⑥⑦⑧⑨⑩]+(?:\s+)?/, '')
+          .replace(/^\d+[.)．、]\s+/, '')
+          .replace(/\*\*(.*?)\*\*/g, '$1')
+          .replace(/^\[[ xX]\]\s*/, '')
+          .trim();
+      }
+
+      function splitTasks(rawText) {
+        const text = rawText.trim();
+        if (!text) return [];
+        // <br> または 全角スラッシュ「／」で分割
+        const brParts = text.split(/<br\s*\/?>|／/i);
+        const out = [];
+        brParts.forEach(part => {
+          const dotParts = part.split(/\s+・\s+/);
+          dotParts.forEach(p => {
+            const cleaned = cleanTaskText(p);
+            if (cleaned && cleaned !== '-' && cleaned !== 'ー' && cleaned !== 'なし') {
+              out.push(cleaned);
+            }
+          });
+        });
+        return out;
+      }
+
+      function normalizeForDupCheck(title) {
+        return title.toLowerCase().replace(/[\s ]+/g, '').trim();
+      }
+
+      function parseGeminiText(rawText, baseYearMode = 'auto', rangeMode = 'expand') {
+        const lines = rawText.split(/\r?\n/);
+        const rawResults = [];
+        const ctx = { prevYear: null, prevMonth: null };
+        let currentDates = [];
+        let currentPrefix = '';
+
+        for (let rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          // 区切り線・表のヘッダ罫線
+          if (/^[\|\s\-:=━─]+$/.test(line)) continue;
+          // 明らかにタスクでない補足・注記行はスキップ
+          if (/^(?:※|注[:：]|ポイント[:：]|補足[:：])/.test(line)) continue;
+
+          // --- ケースA: Markdownテーブル行（| ... | ... |） ---
+          if (line.includes('|') && (line.startsWith('|') || line.split('|').length >= 3)) {
+            const cells = line.split('|').map(c => c.trim());
+            if (cells[0] === '') cells.shift();
+            if (cells[cells.length - 1] === '') cells.pop();
+            if (cells.length === 0) continue;
+
+            // テーブル見出し行をスキップ
+            const joinedHead = cells.join('');
+            if (/^(日付|日程|時期|スケジュール)/.test(cells[0]) || (/日付/.test(joinedHead) && /(タスク|内容|予定|やること)/.test(joinedHead))) {
+              continue;
+            }
+
+            // どの列に日付が入っているか探す（通常0列目）
+            let dateColIdx = -1;
+            let dateInfo = null;
+            for (let i = 0; i < Math.min(cells.length, 2); i++) {
+              const info = extractDateInfo(cells[i], baseYearMode, ctx);
+              if (info && !info.remainder) {
+                dateColIdx = i;
+                dateInfo = info;
+                break;
+              } else if (info && i === 0) {
+                dateColIdx = i;
+                dateInfo = info;
+                break;
+              }
+            }
+
+            if (dateInfo) {
+              const expanded = expandDateRange(dateInfo.startStr, dateInfo.endStr, rangeMode);
+              currentDates = expanded.dates;
+              currentPrefix = expanded.labelPrefix;
+            }
+            if (!currentDates.length) continue;
+
+            // 日付列以外のセルからカテゴリヒントとタスク本文を抽出
+            let categoryHint = '';
+            const contentCells = [];
+            cells.forEach((cell, idx) => {
+              if (idx === dateColIdx) {
+                if (dateInfo && dateInfo.remainder) contentCells.push(dateInfo.remainder);
+                return;
+              }
+              if (!cell || cell === '-' || cell === 'ー') return;
+              if (isPureCategoryLabel(cell)) {
+                categoryHint = cell;
+              } else {
+                contentCells.push(cell);
+              }
+            });
+
+            if (!contentCells.length) continue;
+            // 最初の本文セルを主タスク、2つ目以降（備考など）があれば括弧追記
+            const primaryParts = splitTasks(contentCells[0]);
+            const extraNote = contentCells.slice(1).map(cleanTaskText).filter(Boolean).join(' / ');
+            primaryParts.forEach((t, idx) => {
+              const finalTitle = currentPrefix + t + (extraNote && idx === primaryParts.length - 1 ? `（${extraNote}）` : '');
+              currentDates.forEach(d => {
+                rawResults.push({
+                  date: d,
+                  title: finalTitle,
+                  category: detectCategory(finalTitle, categoryHint)
+                });
+              });
+            });
+            continue;
+          }
+
+          // --- ケースB: 通常テキスト / 箇条書き / 見出し ---
+          const dateInfo = extractDateInfo(line, baseYearMode, ctx);
+          if (dateInfo) {
+            const expanded = expandDateRange(dateInfo.startStr, dateInfo.endStr, rangeMode);
+            currentDates = expanded.dates;
+            currentPrefix = expanded.labelPrefix;
+            if (dateInfo.remainder) {
+              const inlineTasks = splitTasks(dateInfo.remainder);
+              inlineTasks.forEach(t => {
+                const finalTitle = currentPrefix + t;
+                currentDates.forEach(d => {
+                  rawResults.push({
+                    date: d,
+                    title: finalTitle,
+                    category: detectCategory(finalTitle)
+                  });
+                });
+              });
+            }
+            continue;
+          }
+
+          // 日付を含まない見出し（## 〜 など）が来たら日付コンテキストをリセットして誤紐付け防止
+          if (/^#{1,3}\s+/.test(line)) {
+            currentDates = [];
+            currentPrefix = '';
+            continue;
+          }
+
+          if (currentDates.length > 0) {
+            const subTasks = splitTasks(line);
+            subTasks.forEach(t => {
+              const finalTitle = currentPrefix + t;
+              currentDates.forEach(d => {
+                rawResults.push({
+                  date: d,
+                  title: finalTitle,
+                  category: detectCategory(finalTitle)
+                });
+              });
+            });
+          }
+        }
+
+        // 既存タスク＆同バッチ内での重複チェック
+        const existingKeys = new Set(
+          getActiveTasks().map(t => `${t.date}__${normalizeForDupCheck(t.title)}`)
+        );
+        const batchKeys = new Set();
+
+        return rawResults.map(item => {
+          const key = `${item.date}__${normalizeForDupCheck(item.title)}`;
+          const isDuplicate = existingKeys.has(key) || batchKeys.has(key);
+          batchKeys.add(key);
+          return {
+            ...item,
+            isDuplicate,
+            checked: !isDuplicate
+          };
+        });
+      }
+
+      // =========================================================================
+      // 6. レンダリング（カレンダー・詳細パネル・月間達成率）
+      // =========================================================================
+      function getFilteredActiveTasks() {
+        return getActiveTasks().filter(t => {
+          if (state.filterCategory !== 'all' && t.category !== state.filterCategory) return false;
+          if (state.incompleteOnly && t.completed) return false;
+          return true;
+        });
+      }
+
+      function renderAll() {
+        renderHeaderAndProgress();
+        renderCalendarGrid();
+        renderDayDetailPanel();
+      }
+
+      function renderHeaderAndProgress() {
+        const y = state.viewYear;
+        const m = state.viewMonth + 1;
+        document.getElementById('currentMonthLabel').textContent = `${y}年 ${m}月`;
+
+        const monthPrefix = `${y}-${String(m).padStart(2, '0')}-`;
+        const monthTasks = getActiveTasks().filter(t => t.date.startsWith(monthPrefix));
+        const completedCount = monthTasks.filter(t => t.completed).length;
+        const totalCount = monthTasks.length;
+        const pct = totalCount === 0 ? 0 : Math.round((completedCount / totalCount) * 100);
+
+        document.getElementById('progressCount').textContent = `${completedCount}/${totalCount}`;
+        document.getElementById('progressBar').style.width = `${pct}%`;
+        document.getElementById('progressPercent').textContent = `${pct}%`;
+      }
+
+      function renderCalendarGrid() {
+        const grid = document.getElementById('calendarGrid');
+        grid.innerHTML = '';
+
+        const y = state.viewYear;
+        const m = state.viewMonth;
+        const firstDay = new Date(y, m, 1);
+        const lastDay = new Date(y, m + 1, 0);
+        const startWeekday = firstDay.getDay();
+        const daysInMonth = lastDay.getDate();
+
+        const todayStr = formatDateStr(todayDate.getFullYear(), todayDate.getMonth() + 1, todayDate.getDate());
+        const filteredTasks = getFilteredActiveTasks();
+
+        const tasksByDate = {};
+        filteredTasks.forEach(t => {
+          if (!tasksByDate[t.date]) tasksByDate[t.date] = [];
+          tasksByDate[t.date].push(t);
+        });
+
+        let visibleMonthTasks = 0;
+        const isMobile = window.innerWidth < 768;
+
+        for (let i = 0; i < startWeekday; i++) {
+          const emptyCell = document.createElement('div');
+          emptyCell.className = 'cal-cell bg-slate-50/70 p-1';
+          grid.appendChild(emptyCell);
+        }
+
+        for (let day = 1; day <= daysInMonth; day++) {
+          const dateStr = formatDateStr(y, m + 1, day);
+          const dayOfWeek = (startWeekday + day - 1) % 7;
+          const isToday = dateStr === todayStr;
+          const isSelected = dateStr === state.selectedDateStr;
+          const dayTasks = tasksByDate[dateStr] || [];
+          visibleMonthTasks += dayTasks.length;
+
+          const cell = document.createElement('div');
+          cell.className = `cal-cell p-1 sm:p-1.5 cursor-pointer transition relative flex flex-col ${
+            isSelected
+              ? 'bg-amber-50/80 ring-2 ring-inset ring-amberAccent z-10'
+              : 'bg-white hover:bg-slate-50'
+          }`;
+          cell.addEventListener('click', () => {
+            state.selectedDateStr = dateStr;
+            renderCalendarGrid();
+            renderDayDetailPanel();
+          });
+
+          // 上段：日付番号＋完了件数バッジ
+          const topRow = document.createElement('div');
+          topRow.className = 'flex items-center justify-between mb-1';
+
+          const dayNum = document.createElement('span');
+          let numColor = 'text-slate-700';
+          if (dayOfWeek === 0) numColor = 'text-red-600';
+          if (dayOfWeek === 6) numColor = 'text-blue-600';
+
+          if (isToday) {
+            dayNum.className = 'inline-flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-amberAccent text-navy font-extrabold text-[11px] sm:text-xs shadow-sm';
+          } else {
+            dayNum.className = `text-[11px] sm:text-xs font-bold px-0.5 sm:px-1 ${numColor}`;
+          }
+          dayNum.textContent = day;
+          topRow.appendChild(dayNum);
+
+          if (dayTasks.length > 0) {
+            const doneNum = dayTasks.filter(t => t.completed).length;
+            const badge = document.createElement('span');
+            badge.className = `text-[9px] sm:text-[10px] font-bold px-1 sm:px-1.5 py-0.5 rounded-full leading-none ${
+              doneNum === dayTasks.length
+                ? 'bg-emerald-100 text-emerald-700'
+                : 'bg-slate-100 text-slate-600'
+            }`;
+            badge.textContent = `${doneNum}/${dayTasks.length}`;
+            topRow.appendChild(badge);
+          }
+          cell.appendChild(topRow);
+
+          // タスク表示：スマホは色ドット集約（誤タップ防止）、PCはタスクピル表示
+          if (isMobile) {
+            if (dayTasks.length > 0) {
+              const dotWrap = document.createElement('div');
+              dotWrap.className = 'flex flex-wrap gap-1 mt-0.5 px-0.5';
+              dayTasks.slice(0, 6).forEach(task => {
+                const cat = CATEGORIES[task.category] || CATEGORIES.other;
+                const dot = document.createElement('span');
+                dot.className = `w-2 h-2 rounded-full ${task.completed ? 'bg-slate-300' : cat.dotClass}`;
+                dotWrap.appendChild(dot);
+              });
+              if (dayTasks.length > 6) {
+                const plus = document.createElement('span');
+                plus.className = 'text-[9px] font-bold text-slate-400 leading-none';
+                plus.textContent = '+';
+                dotWrap.appendChild(plus);
+              }
+              cell.appendChild(dotWrap);
+            }
+          } else {
+            const listWrap = document.createElement('div');
+            listWrap.className = 'space-y-1 flex-1 overflow-hidden';
+            const maxVisible = 3;
+            dayTasks.slice(0, maxVisible).forEach(task => {
+              const cat = CATEGORIES[task.category] || CATEGORIES.other;
+              const pill = document.createElement('div');
+              pill.className = `flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[11px] font-semibold transition ${
+                task.completed
+                  ? 'bg-slate-100 text-slate-400 border-slate-200 line-through opacity-75'
+                  : cat.pillClass
+              }`;
+              pill.title = `${task.title}（クリックで完了切替）`;
+              pill.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleTaskCompleted(task.id);
+              });
+
+              const dot = document.createElement('span');
+              dot.className = `w-1.5 h-1.5 rounded-full shrink-0 ${task.completed ? 'bg-slate-400' : cat.dotClass}`;
+              pill.appendChild(dot);
+
+              const textSpan = document.createElement('span');
+              textSpan.className = 'task-pill-text leading-tight';
+              textSpan.textContent = task.title;
+              pill.appendChild(textSpan);
+
+              listWrap.appendChild(pill);
+            });
+
+            if (dayTasks.length > maxVisible) {
+              const more = document.createElement('div');
+              more.className = 'text-[10px] font-bold text-slate-500 pl-1';
+              more.textContent = `+他 ${dayTasks.length - maxVisible}件`;
+              listWrap.appendChild(more);
+            }
+            cell.appendChild(listWrap);
+          }
+
+          grid.appendChild(cell);
+        }
+
+        const totalCells = startWeekday + daysInMonth;
+        const remainder = totalCells % 7;
+        if (remainder !== 0) {
+          for (let i = 0; i < 7 - remainder; i++) {
+            const emptyCell = document.createElement('div');
+            emptyCell.className = 'cal-cell bg-slate-50/70 p-1';
+            grid.appendChild(emptyCell);
+          }
+        }
+
+        document.getElementById('totalVisibleInfo').textContent = `表示中: ${visibleMonthTasks}件`;
+      }
+
+      function renderDayDetailPanel() {
+        const [y, m, d] = state.selectedDateStr.split('-').map(Number);
+        const dateObj = new Date(y, m - 1, d);
+        const w = WEEKDAYS_JA[dateObj.getDay()];
+        document.getElementById('selectedDateHeading').textContent = `${y}年${m}月${d}日 (${w})`;
+
+        const dayTasks = getFilteredActiveTasks().filter(t => t.date === state.selectedDateStr);
+        document.getElementById('selectedDateCount').textContent = `${dayTasks.length}件`;
+
+        const container = document.getElementById('selectedDayTaskList');
+        container.innerHTML = '';
+
+        if (dayTasks.length === 0) {
+          container.innerHTML = `
+            <div class="text-center py-7 px-3 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+              <p class="text-sm font-bold text-slate-400">この日のタスクはありません</p>
+              <p class="text-xs text-slate-400 mt-1">上の入力欄か「Gemini予定貼付」から追加できます</p>
+            </div>
+          `;
+          return;
+        }
+
+        dayTasks.forEach(task => {
+          const cat = CATEGORIES[task.category] || CATEGORIES.other;
+          const row = document.createElement('div');
+          row.className = `flex items-start gap-2.5 p-3 rounded-xl border transition ${
+            task.completed
+              ? 'bg-slate-50 border-slate-200 opacity-75'
+              : 'bg-white border-slate-200 hover:border-slate-300 shadow-sm'
+          }`;
+
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = task.completed;
+          cb.className = 'mt-0.5 w-4 h-4 accent-amberAccent rounded cursor-pointer shrink-0';
+          cb.addEventListener('change', () => toggleTaskCompleted(task.id));
+          row.appendChild(cb);
+
+          const content = document.createElement('div');
+          content.className = 'flex-1 min-w-0';
+
+          const titleEl = document.createElement('div');
+          titleEl.className = `text-sm font-bold break-words leading-snug cursor-pointer ${
+            task.completed ? 'line-through text-slate-400' : 'text-slate-800'
+          }`;
+          titleEl.textContent = task.title;
+          titleEl.addEventListener('click', () => toggleTaskCompleted(task.id));
+          content.appendChild(titleEl);
+
+          const metaRow = document.createElement('div');
+          metaRow.className = 'flex items-center gap-1.5 mt-1.5';
+          const catBadge = document.createElement('span');
+          catBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded-full ${cat.badgeClass}`;
+          catBadge.textContent = `${cat.icon} ${cat.label}`;
+          metaRow.appendChild(catBadge);
+          content.appendChild(metaRow);
+
+          row.appendChild(content);
+
+          const actions = document.createElement('div');
+          actions.className = 'flex items-center gap-0.5 shrink-0';
+
+          // 未完了タスクはワンタップで翌日へ送れるボタン
+          if (!task.completed) {
+            const nextDayBtn = document.createElement('button');
+            nextDayBtn.className = 'px-1.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 hover:text-amber-700 hover:bg-amber-50 transition';
+            nextDayBtn.title = '翌日へ繰り越し';
+            nextDayBtn.textContent = '→翌';
+            nextDayBtn.addEventListener('click', () => moveTaskToNextDay(task.id));
+            actions.appendChild(nextDayBtn);
+          }
+
+          const editBtn = document.createElement('button');
+          editBtn.className = 'p-1.5 rounded-lg text-slate-400 hover:text-navy hover:bg-slate-100 transition text-xs';
+          editBtn.title = '編集';
+          editBtn.textContent = '✏️';
+          editBtn.addEventListener('click', () => openEditModal(task));
+          actions.appendChild(editBtn);
+
+          const delBtn = document.createElement('button');
+          delBtn.className = 'p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition text-xs';
+          delBtn.title = '削除';
+          delBtn.textContent = '🗑️';
+          delBtn.addEventListener('click', () => softDeleteTask(task.id));
+          actions.appendChild(delBtn);
+
+          row.appendChild(actions);
+          container.appendChild(row);
+        });
+      }
+
+      // =========================================================================
+      // 7. UI・モーダルイベント
+      // =========================================================================
+      function showToast(message, type = 'success', action = null) {
+        const container = document.getElementById('toastContainer');
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-bold text-white transition flex items-center gap-3 ${
+          type === 'error' ? 'bg-red-600' : 'bg-navy border border-amberAccent/50'
+        }`;
+
+        const msgSpan = document.createElement('span');
+        msgSpan.textContent = message;
+        toast.appendChild(msgSpan);
+
+        if (action) {
+          const btn = document.createElement('button');
+          btn.className = 'px-2.5 py-1 rounded-lg bg-amberAccent text-navy text-xs font-extrabold hover:bg-amberHover shrink-0';
+          btn.textContent = action.label;
+          btn.addEventListener('click', () => {
+            action.onClick();
+            toast.remove();
+          });
+          toast.appendChild(btn);
+        }
+
+        container.appendChild(toast);
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, action ? 5000 : 2800);
+      }
+
+      // 基準年プルダウンを動的生成
+      function initBaseYearSelect() {
+        const sel = document.getElementById('baseYearSelect');
+        const y = todayDate.getFullYear();
+        sel.innerHTML = `
+          <option value="auto">自動判定（年またぎ補完）</option>
+          <option value="${y}">${y}年固定</option>
+          <option value="${y + 1}">${y + 1}年固定</option>
+          <option value="${y + 2}">${y + 2}年固定</option>
+        `;
+      }
+
+      // 月移動
+      document.getElementById('prevMonthBtn').addEventListener('click', () => {
+        state.viewMonth--;
+        if (state.viewMonth < 0) { state.viewMonth = 11; state.viewYear--; }
+        renderAll();
+      });
+      document.getElementById('nextMonthBtn').addEventListener('click', () => {
+        state.viewMonth++;
+        if (state.viewMonth > 11) { state.viewMonth = 0; state.viewYear++; }
+        renderAll();
+      });
+      document.getElementById('todayBtn').addEventListener('click', () => {
+        const nowD = new Date();
+        state.viewYear = nowD.getFullYear();
+        state.viewMonth = nowD.getMonth();
+        state.selectedDateStr = formatDateStr(nowD.getFullYear(), nowD.getMonth() + 1, nowD.getDate());
+        renderAll();
+      });
+
+      // カテゴリフィルタ
+      document.querySelectorAll('.cat-filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.filterCategory = btn.dataset.cat;
+          document.querySelectorAll('.cat-filter-btn').forEach(b => {
+            const active = b.dataset.cat === state.filterCategory;
+            b.className = `cat-filter-btn px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition ${
+              active ? 'bg-navy text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`;
+          });
+          renderAll();
+        });
+      });
+
+      document.getElementById('incompleteOnlyToggle').addEventListener('change', (e) => {
+        state.incompleteOnly = e.target.checked;
+        renderAll();
+      });
+
+      document.getElementById('manualSyncBtn').addEventListener('click', () => {
+        syncWithGas({ silent: false });
+      });
+
+      // クイック追加
+      document.getElementById('quickAddForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const titleInput = document.getElementById('quickTaskTitle');
+        const catSelect = document.getElementById('quickTaskCategory');
+        const title = titleInput.value.trim();
+        if (!title) return;
+        const cat = catSelect.value === 'auto' ? detectCategory(title) : catSelect.value;
+        addTaskItem({ date: state.selectedDateStr, title, category: cat });
+        titleInput.value = '';
+        showToast('タスクを追加しました');
+      });
+
+      // --- モーダル1：Gemini予定貼付 ---
+      const pasteModal = document.getElementById('pasteModal');
+      const pasteTextarea = document.getElementById('geminiPasteTextarea');
+      const baseYearSelect = document.getElementById('baseYearSelect');
+      const rangeModeSelect = document.getElementById('rangeModeSelect');
+      const commitPasteBtn = document.getElementById('commitPasteBtn');
+
+      function updatePastePreview() {
+        const items = parseGeminiText(pasteTextarea.value, baseYearSelect.value, rangeModeSelect.value);
+        state.parsedPreviewItems = items;
+        renderPastePreview();
+      }
+
+      function renderPastePreview() {
+        const items = state.parsedPreviewItems;
+        const previewList = document.getElementById('parsePreviewList');
+        const summary = document.getElementById('previewSummary');
+
+        if (!items.length) {
+          summary.textContent = '貼り付けると自動解析されます';
+          previewList.innerHTML = '<p class="text-slate-400 text-center py-4">まだタスクが検出されていません</p>';
+          commitPasteBtn.disabled = true;
+          return;
+        }
+
+        const checkedCount = items.filter(i => i.checked).length;
+        const dupCount = items.filter(i => i.isDuplicate).length;
+        summary.textContent = `検出 ${items.length}件（登録対象: ${checkedCount}件${dupCount ? ` / 重複除外: ${dupCount}件` : ''}）`;
+        commitPasteBtn.disabled = checkedCount === 0;
+
+        previewList.innerHTML = '';
+        items.forEach((item, idx) => {
+          const row = document.createElement('div');
+          row.className = `flex items-center gap-2 px-2.5 py-1.5 rounded-lg border ${
+            item.checked ? 'bg-white border-slate-200' : 'bg-slate-100/70 border-slate-200 opacity-60'
+          }`;
+
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = item.checked;
+          cb.className = 'w-4 h-4 accent-amberAccent shrink-0 cursor-pointer';
+          cb.addEventListener('change', () => {
+            item.checked = cb.checked;
+            renderPastePreview();
+          });
+          row.appendChild(cb);
+
+          const dateSpan = document.createElement('span');
+          dateSpan.className = 'font-mono font-bold text-navy shrink-0 text-[11px]';
+          dateSpan.textContent = item.date;
+          row.appendChild(dateSpan);
+
+          const catSel = document.createElement('select');
+          catSel.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-300 bg-white shrink-0';
+          catSel.innerHTML = `
+            <option value="youtube">🔴 YouTube</option>
+            <option value="sales">🟠 販売・発送</option>
+            <option value="app">🔵 アプリ</option>
+            <option value="other">🟢 その他</option>
+          `;
+          catSel.value = item.category;
+          catSel.addEventListener('change', () => { item.category = catSel.value; });
+          row.appendChild(catSel);
+
+          const titleSpan = document.createElement('span');
+          titleSpan.className = 'text-slate-700 font-medium truncate flex-1';
+          titleSpan.textContent = item.title;
+          titleSpan.title = item.title;
+          row.appendChild(titleSpan);
+
+          if (item.isDuplicate) {
+            const dupBadge = document.createElement('span');
+            dupBadge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 shrink-0';
+            dupBadge.textContent = '重複';
+            row.appendChild(dupBadge);
+          }
+
+          previewList.appendChild(row);
+        });
+      }
+
+      document.getElementById('openPasteModalBtn').addEventListener('click', () => {
+        pasteModal.classList.remove('hidden');
+        pasteModal.classList.add('flex');
+        pasteTextarea.focus();
+        updatePastePreview();
+      });
+      function closePasteModal() {
+        pasteModal.classList.add('hidden');
+        pasteModal.classList.remove('flex');
+      }
+      document.getElementById('closePasteModalBtn').addEventListener('click', closePasteModal);
+      document.getElementById('cancelPasteBtn').addEventListener('click', closePasteModal);
+      pasteTextarea.addEventListener('input', updatePastePreview);
+      baseYearSelect.addEventListener('change', updatePastePreview);
+      rangeModeSelect.addEventListener('change', updatePastePreview);
+
+      document.getElementById('clearPasteBtn').addEventListener('click', () => {
+        pasteTextarea.value = '';
+        updatePastePreview();
+      });
+
+      document.getElementById('insertSampleBtn').addEventListener('click', () => {
+        pasteTextarea.value = `### 12月後半〜1月スケジュール案
+12/25(金) 20:00 教材比較レビュー動画公開
+12/26(土)〜28(月) 行政法テキスト最終確認＆動画編集
+
+| 日付 | カテゴリ | タスク内容 | 備考 |
+| :--- | :--- | :--- | :--- |
+| 12/29(火) | アプリ | 一般公開（プレリリース）<br>note六法を1,280円へ改定 | 20:00 |
+| 12/30(水) | YouTube | ショート①投下 ／ note集客記事公開 | |
+| 1/5(火) | 販売・発送 | BASE完全版（早割4,980円）公開＆一斉解禁 | 朝〜20時 |
+| 1/12(火) | 販売・発送 | 通常価格7,980円へ切替 ／ Amazon大口→小口判断 | |`;
+        updatePastePreview();
+      });
+
+      commitPasteBtn.addEventListener('click', () => {
+        const selected = state.parsedPreviewItems.filter(i => i.checked);
+        if (!selected.length) return;
+        const firstDate = selected[0].date;
+        addTasksBulk(selected);
+        pasteTextarea.value = '';
+        updatePastePreview();
+        closePasteModal();
+        const [fy, fm] = firstDate.split('-').map(Number);
+        state.viewYear = fy;
+        state.viewMonth = fm - 1;
+        state.selectedDateStr = firstDate;
+        renderAll();
+        showToast(`${selected.length}件のタスクを登録しました`);
+      });
+
+      // --- モーダル2：タスク編集 ---
+      const editModal = document.getElementById('editTaskModal');
+      function openEditModal(task) {
+        document.getElementById('editTaskId').value = task.id;
+        document.getElementById('editTaskTitle').value = task.title;
+        document.getElementById('editTaskDate').value = task.date;
+        document.getElementById('editTaskCategory').value = task.category;
+        editModal.classList.remove('hidden');
+        editModal.classList.add('flex');
+      }
+      function closeEditModal() {
+        editModal.classList.add('hidden');
+        editModal.classList.remove('flex');
+      }
+      document.getElementById('closeEditModalBtn').addEventListener('click', closeEditModal);
+      document.getElementById('cancelEditBtn').addEventListener('click', closeEditModal);
+
+      document.getElementById('editTaskForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const id = document.getElementById('editTaskId').value;
+        const title = document.getElementById('editTaskTitle').value.trim();
+        const date = document.getElementById('editTaskDate').value;
+        const category = document.getElementById('editTaskCategory').value;
+        if (!id || !title || !date) return;
+        updateTaskItem(id, { title, date, category });
+        closeEditModal();
+        showToast('タスクを更新しました');
+      });
+
+      document.getElementById('deleteTaskInModalBtn').addEventListener('click', () => {
+        const id = document.getElementById('editTaskId').value;
+        if (!id) return;
+        closeEditModal();
+        softDeleteTask(id);
+      });
+
+      // --- モーダル3：GAS同期設定 ---
+      const syncModal = document.getElementById('syncModal');
+      const gasUrlInput = document.getElementById('gasUrlInput');
+      const gasTokenInput = document.getElementById('gasTokenInput');
+
+      function openSyncModal() {
+        gasUrlInput.value = state.syncConfig.gasUrl;
+        gasTokenInput.value = state.syncConfig.token;
+        gasTokenInput.type = 'password';
+        document.getElementById('toggleTokenVisibilityBtn').textContent = '表示';
+        const statusEl = document.getElementById('syncConfigStatus');
+        if (isSyncConfigured()) {
+          const timeText = state.syncConfig.lastSyncedAt
+            ? new Date(state.syncConfig.lastSyncedAt).toLocaleString('ja-JP')
+            : 'まだ同期していません';
+          statusEl.innerHTML = `<span class="font-bold text-emerald-700">● 同期設定済み</span><br>最終同期：${timeText}`;
+        } else {
+          statusEl.innerHTML = `<span class="font-bold text-slate-600">○ 未接続</span>（この端末のローカル保存のみ）`;
+        }
+        syncModal.classList.remove('hidden');
+        syncModal.classList.add('flex');
+      }
+      function closeSyncModal() {
+        syncModal.classList.add('hidden');
+        syncModal.classList.remove('flex');
+      }
+
+      document.getElementById('openSyncModalBtn').addEventListener('click', openSyncModal);
+      document.getElementById('closeSyncModalBtn').addEventListener('click', closeSyncModal);
+      document.getElementById('cancelSyncBtn').addEventListener('click', closeSyncModal);
+
+      document.getElementById('toggleTokenVisibilityBtn').addEventListener('click', (e) => {
+        const isPw = gasTokenInput.type === 'password';
+        gasTokenInput.type = isPw ? 'text' : 'password';
+        e.target.textContent = isPw ? '隠す' : '表示';
+      });
+
+      document.getElementById('copySyncBundleBtn').addEventListener('click', async () => {
+        const gasUrl = gasUrlInput.value.trim();
+        const token = gasTokenInput.value.trim();
+        if (!gasUrl || !token) {
+          showToast('先にURLとトークンを入力してください', 'error');
+          return;
+        }
+        const bundle = JSON.stringify({ gasUrl, token });
+        try {
+          await navigator.clipboard.writeText(bundle);
+          showToast('設定一式をコピーしました（Keep等でスマホへ送ってください）');
+        } catch {
+          showToast('クリップボードのコピーに失敗しました', 'error');
+        }
+      });
+
+      document.getElementById('pasteSyncBundleBtn').addEventListener('click', async () => {
+        try {
+          const text = await navigator.clipboard.readText();
+          const parsed = JSON.parse(text);
+          if (parsed && parsed.gasUrl && parsed.token) {
+            gasUrlInput.value = parsed.gasUrl;
+            gasTokenInput.value = parsed.token;
+            showToast('設定を貼り付けました。「接続テスト＆同期開始」を押してください');
+          } else {
+            showToast('有効な設定テキストではありません', 'error');
+          }
+        } catch {
+          showToast('クリップボードから読み込めませんでした。手動で貼り付けてください', 'error');
+        }
+      });
+
+      document.getElementById('disconnectSyncBtn').addEventListener('click', () => {
+        state.syncConfig = { gasUrl: '', token: '', lastSyncedAt: 0 };
+        saveSyncConfig();
+        updateSyncBadge();
+        closeSyncModal();
+        showToast('クラウド同期を解除しました（端末のデータは残ります）');
+      });
+
+      document.getElementById('syncConfigForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const gasUrl = gasUrlInput.value.trim();
+        const token = gasTokenInput.value.trim();
+        if (!gasUrl.startsWith('https://script.google.com/')) {
+          showToast('GASのウェブアプリURL（https://script.google.com/...）を入力してください', 'error');
+          return;
+        }
+
+        const btn = document.getElementById('testSyncBtn');
+        btn.disabled = true;
+        btn.textContent = '接続確認中...';
+
+        try {
+          const res = await fetch(gasUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ token, action: 'ping' })
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          if (!data.ok) throw new Error(data.message || '認証に失敗しました');
+
+          state.syncConfig.gasUrl = gasUrl;
+          state.syncConfig.token = token;
+          saveSyncConfig();
+          closeSyncModal();
+          await syncWithGas({ silent: false });
+        } catch (err) {
+          showToast(`接続失敗: ${err.message}`, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '接続テスト＆同期開始';
+        }
+      });
+
+      // --- モーダル4：JSONバックアップ・復元 ---
+      const backupModal = document.getElementById('backupModal');
+      document.getElementById('openBackupModalBtn').addEventListener('click', () => {
+        backupModal.classList.remove('hidden');
+        backupModal.classList.add('flex');
+      });
+      function closeBackupModal() {
+        backupModal.classList.add('hidden');
+        backupModal.classList.remove('flex');
+      }
+      document.getElementById('closeBackupModalBtn').addEventListener('click', closeBackupModal);
+
+      document.getElementById('exportJsonBtn').addEventListener('click', () => {
+        const payload = {
+          app: 'task_calendar_app_v2',
+          exportedAt: new Date().toISOString(),
+          tasks: getActiveTasks()
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `task_calendar_backup_${formatDateStr(todayDate.getFullYear(), todayDate.getMonth() + 1, todayDate.getDate())}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('JSONバックアップを保存しました');
+      });
+
+      document.getElementById('importJsonInput').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          const imported = Array.isArray(data) ? data : (Array.isArray(data.tasks) ? data.tasks : []);
+          const nowMs = Date.now();
+          const valid = imported
+            .filter(t => t && t.date && t.title)
+            .map((t, i) => normalizeClientTask({
+              ...t,
+              id: t.id || (generateId() + i),
+              updatedAt: t.updatedAt || nowMs,
+              deleted: false
+            }));
+          if (!valid.length) {
+            showToast('有効なタスクが見つかりませんでした', 'error');
+            return;
+          }
+          state.tasks = mergeTasksByTimestamp(state.tasks, valid);
+          saveLocalTasks();
+          renderAll();
+          scheduleSync(300);
+          closeBackupModal();
+          showToast(`${valid.length}件のタスクをマージ復元しました`);
+        } catch {
+          showToast('JSONファイルの読み込みに失敗しました', 'error');
+        } finally {
+          e.target.value = '';
+        }
+      });
+
+      // 画面幅変更時にカレンダー表示モード（スマホドット⇔PCピル）を切替
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(renderCalendarGrid, 150);
+      });
+
+      // タブ復帰・オンライン復帰時に自動同期（PC⇔スマホの最新化）
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && isSyncConfigured()) {
+          syncWithGas({ silent: true });
+        }
+      });
+      window.addEventListener('online', () => {
+        if (isSyncConfigured()) syncWithGas({ silent: true });
+      });
+
+      // PWA Service Worker 登録
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch(err => {
+            console.warn('SW registration failed:', err);
+          });
+        });
+      }
+
+      // 初期化起動
+      initBaseYearSelect();
+      loadLocalState();
+      updateSyncBadge();
+      renderAll();
+      if (isSyncConfigured()) {
+        syncWithGas({ silent: true });
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "1ヶ月一覧タスクカレンダー",
+  "short_name": "タスク暦",
+  "description": "Gemini予定一括コピペ＆PC/Android同期対応タスクカレンダー",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0F1C2E",
+  "theme_color": "#0F1C2E",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
